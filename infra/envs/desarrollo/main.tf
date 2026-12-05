@@ -2,7 +2,7 @@ terraform {
   required_version = ">= 1.5.0"
 
   # Estado local: sirve para practicar. En un equipo se usa un backend remoto con
-  # bloqueo (ver docs/estado.md). Nunca subas el archivo de estado al repositorio.
+  # bloqueo (ver infra/README.md). Nunca subas el archivo de estado al repositorio.
   backend "local" {}
 
   required_providers {

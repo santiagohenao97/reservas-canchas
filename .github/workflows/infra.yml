@@ -19,3 +19,40 @@ jobs:
       - run: terraform fmt -check -recursive ../..
       - run: terraform init -backend=false
       - run: terraform validate
+
+  desplegar:
+    # No basta con que Terraform valide: se aplica de verdad y se hace una reserva real.
+    needs: validar
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        entorno: [desarrollo, pruebas]
+    defaults:
+      run:
+        working-directory: infra/envs/${{ matrix.entorno }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - name: Construir la imagen que describe terraform.tfvars
+        working-directory: .
+        run: docker build -t reservas-canchas:1.2.0 -t reservas-canchas:1.3.0 .
+      - run: terraform init
+      - run: terraform apply -auto-approve
+      - name: Reserva real contra el contenedor de Terraform
+        run: |
+          URL=$(terraform output -raw url)
+          for _ in $(seq 1 20); do curl -fs "$URL/salud" && break; sleep 1; done; echo
+          codigo=$(curl -s -o salida.json -w '%{http_code}' -X POST "$URL/reservas" \
+            -H 'Content-Type: application/json' -d '{"cancha": 2, "hora": "18:00", "nombre": "Prueba"}')
+          echo "POST /reservas → $codigo $(cat salida.json)"; test "$codigo" = 201
+          curl -fs "$URL/reservas" | grep -q Prueba
+      - name: Un segundo plan no debe proponer cambios
+        run: terraform plan -detailed-exitcode
+      - if: failure()
+        run: docker logs "reservas-canchas-${{ matrix.entorno }}"
+      - if: always()
+        run: terraform destroy -auto-approve
