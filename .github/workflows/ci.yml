@@ -1,0 +1,48 @@
+name: ci
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  pruebas:
+    # En Windows también: ahí se notan los archivos que quedan abiertos.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m unittest discover -s tests -v
+
+  contenedor:
+    # La prueba de verdad: imagen construida, servicio arriba y una reserva real.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp .env.example .env
+      - name: Levantar con Compose
+        run: docker compose up -d --build --wait
+        env:
+          APP_VERSION: ci-${{ github.sha }}
+      - name: Comprobar con una reserva real
+        run: ./comprobar.sh http://localhost:8000 "ci-${{ github.sha }}"
+      - name: Datos persistentes al recrear el contenedor
+        run: |
+          curl -fs -X POST localhost:8000/reservas -H 'Content-Type: application/json' \
+            -d '{"cancha": 1, "hora": "09:00", "nombre": "Persistencia"}'
+          docker compose down
+          docker compose up -d --wait
+          curl -fs localhost:8000/reservas | grep -q Persistencia
+      - name: Falla controlada FALLA=db → contenedor unhealthy y /salud 503
+        run: |
+          FALLA=db docker compose up -d
+          for _ in $(seq 1 60); do
+            estado=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q reservas)")
+            [ "$estado" = unhealthy ] && break; sleep 1
+          done
+          echo "health: $estado"; test "$estado" = unhealthy
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/salud)" = 503
+      - if: failure()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down -v

@@ -1,4 +1,5 @@
 import os, tempfile, unittest
+from contextlib import closing
 from app.main import validar, db
 
 
@@ -31,7 +32,8 @@ class FallaControlada(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             os.environ["DB_PATH"] = os.path.join(d, "t.db")
             try:
-                db().execute("SELECT 1")
+                with closing(db()) as con:  # cerrar antes de borrar el directorio (Windows)
+                    con.execute("SELECT 1")
             finally:
                 del os.environ["DB_PATH"]
 

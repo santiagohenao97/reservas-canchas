@@ -1,3 +1,5 @@
+# Mismo nombre de proyecto con `docker compose` a mano y con ./dev: apagan y ven lo mismo.
+name: reservas
 services:
   reservas:
     image: ${IMAGE:-reservas-canchas:local}
